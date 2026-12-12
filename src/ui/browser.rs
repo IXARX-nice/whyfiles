@@ -111,7 +111,11 @@ impl WhyFiles {
                         ui.selectable_value(&mut view, ViewMode::Details, "Détails");
                         ui.selectable_value(&mut view, ViewMode::Compact, "Compact");
                         ui.selectable_value(&mut view, ViewMode::Grid, "Grille d'icônes");
-                        self.tabs[self.active].view = view;
+                        if self.tabs[self.active].view != view {
+                            self.tabs[self.active].view = view;
+                            self.cfg.view_mode = view.as_str().into();
+                            self.dirty = true;
+                        }
                         ui.separator();
                         let mut preview = self.cfg.show_preview;
                         if ui.checkbox(&mut preview, "Panneau d'aperçu").changed() {
@@ -338,6 +342,21 @@ impl WhyFiles {
                             }
                         }
 
+                        if let Some(info) = &self.update.info {
+                            let label = format!("Mise à jour {}", info.version);
+                            if ui
+                                .button(
+                                    RichText::new(label)
+                                        .size(11.0)
+                                        .color(crate::ui::theme::p().green),
+                                )
+                                .on_hover_text("Ouvrir Paramètres → Mises à jour")
+                                .clicked()
+                            {
+                                self.settings_open = true;
+                            }
+                        }
+
                         let search = egui::TextEdit::singleline(&mut self.tabs[self.active].filter)
                             .hint_text("Rechercher…")
                             .desired_width(168.0);
@@ -352,7 +371,11 @@ impl WhyFiles {
                             ui.selectable_value(&mut view, ViewMode::Details, "Détails");
                             ui.selectable_value(&mut view, ViewMode::Compact, "Compact");
                             ui.selectable_value(&mut view, ViewMode::Grid, "Grille");
-                            self.tabs[self.active].view = view;
+                            if self.tabs[self.active].view != view {
+                                self.tabs[self.active].view = view;
+                                self.cfg.view_mode = view.as_str().into();
+                                self.dirty = true;
+                            }
                         });
                     });
                 });
@@ -1078,6 +1101,9 @@ impl WhyFiles {
                 t.sort = key;
                 t.desc = false;
             }
+            self.cfg.sort_key = t.sort.as_str().into();
+            self.cfg.sort_desc = t.desc;
+            self.dirty = true;
         }
 
         let mods = ui.input(|inp| inp.modifiers);

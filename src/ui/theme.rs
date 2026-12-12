@@ -34,7 +34,13 @@ pub const THEMES: &[(&str, &str)] = &[
     ("dracula", "Dracula"),
     ("solarized_light", "Solarized clair"),
     ("contrast", "Contraste élevé"),
+    ("custom", "Personnalisé"),
 ];
+
+/// Vrai pour les thèmes à fond clair.
+pub fn preset_is_light(id: &str) -> bool {
+    matches!(id, "breeze_light" | "solarized_light")
+}
 
 fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
@@ -217,14 +223,39 @@ fn scale(c: Color32, t: f32) -> Color32 {
 
 /// Applique le thème choisi dans la configuration et renvoie la palette.
 pub fn apply(cfg: &Config) -> Palette {
-    let mut pal = Palette::preset(cfg.theme.as_str());
-    if cfg.follow_system_theme {
-        pal = if system_is_light() {
-            Palette::breeze_light()
-        } else {
-            Palette::breeze_dark()
+    let mut pal = if cfg.theme == "custom" {
+        custom_palette(&cfg.theme_custom)
+    } else {
+        Palette::preset(cfg.theme.as_str())
+    };
+
+    // Le mode clair/sombre/système pilote les thèmes Breeze (les autres
+    // préréglages gardent leur ambiance propre).
+    let breeze = matches!(
+        cfg.theme.as_str(),
+        "breeze_dark" | "breeze_light" | ""
+    );
+    if breeze {
+        pal = match cfg.theme_mode.as_str() {
+            "light" => Palette::breeze_light(),
+            "system" => {
+                if system_is_light() {
+                    Palette::breeze_light()
+                } else {
+                    Palette::breeze_dark()
+                }
+            }
+            _ => Palette::breeze_dark(),
         };
+        if cfg.follow_system_theme {
+            pal = if system_is_light() {
+                Palette::breeze_light()
+            } else {
+                Palette::breeze_dark()
+            };
+        }
     }
+
     if let Some(accent) = hex(&cfg.accent) {
         pal.accent = accent;
         pal.accent_dark = scale(accent, 0.68);
@@ -234,6 +265,31 @@ pub fn apply(cfg: &Config) -> Palette {
         *w = pal;
     }
     pal
+}
+
+/// Palette personnalisée stockée en hexadécimal, avec repli couleur par
+/// couleur sur Breeze sombre si une valeur est invalide.
+pub fn custom_palette(c: &crate::config::ThemeColors) -> Palette {
+    let base = Palette::breeze_dark();
+    let get = |v: &str, fallback: Color32| hex(v).unwrap_or(fallback);
+    Palette {
+        bg: get(&c.bg, base.bg),
+        panel: get(&c.panel, base.panel),
+        header: get(&c.header, base.header),
+        sidebar: get(&c.sidebar, base.sidebar),
+        row_alt: get(&c.row_alt, base.row_alt),
+        border: get(&c.border, base.border),
+        text: get(&c.text, base.text),
+        dim: get(&c.dim, base.dim),
+        accent: get(&c.accent, base.accent),
+        accent_dark: get(&c.accent_dark, base.accent_dark),
+        button: get(&c.button, base.button),
+        button_hover: get(&c.button_hover, base.button_hover),
+        sel: get(&c.sel, base.sel),
+        green: get(&c.green, base.green),
+        red: get(&c.red, base.red),
+        amber: get(&c.amber, base.amber),
+    }
 }
 
 /// Lit le réglage Windows « Applications : clair/sombre ».

@@ -250,13 +250,20 @@ impl WhyFiles {
                     self.cfg.api_key = key;
                     changed = true;
                 }
-                ui.label(
-                    RichText::new(
-                        "Stockée en clair dans %APPDATA%\\whyfiles\\config.json (usage local).",
-                    )
-                    .size(9.5)
-                    .color(crate::ui::theme::p().dim),
-                );
+                ui.horizontal(|ui| {
+                    if ui.button("Supprimer la clé").clicked() {
+                        self.cfg.api_key.clear();
+                        let _ = crate::secrets::clear();
+                        changed = true;
+                    }
+                    ui.label(
+                        RichText::new(
+                            "Chiffrée avec DPAPI dans %APPDATA%\\whyfiles\\secrets.bin (compte Windows).",
+                        )
+                        .size(9.5)
+                        .color(crate::ui::theme::p().dim),
+                    );
+                });
 
                 ui.add_space(10.0);
                 ui.label(RichText::new("Modèle").strong());
@@ -563,18 +570,42 @@ impl WhyFiles {
                 ui.label(RichText::new("Thème").strong());
                 ui.label(
                     RichText::new(
-                        "Change l'apparence de toute l'application. La couleur d'accent s'applique immédiatement.",
+                        "Mode clair, sombre ou suivi de Windows. « Personnalisé » permet d'éditer chaque couleur.",
                     )
                     .size(10.0)
                     .color(crate::ui::theme::p().dim),
                 );
+                ui.horizontal(|ui| {
+                    let mode = self.cfg.theme_mode.clone();
+                    if ui.selectable_label(mode == "light", "Clair").clicked() {
+                        self.cfg.theme_mode = "light".into();
+                        self.cfg.follow_system_theme = false;
+                        if matches!(self.cfg.theme.as_str(), "breeze_dark" | "breeze_light" | "") {
+                            self.cfg.theme = "breeze_light".into();
+                        }
+                        changed = true;
+                    }
+                    if ui.selectable_label(mode == "dark", "Sombre").clicked() {
+                        self.cfg.theme_mode = "dark".into();
+                        self.cfg.follow_system_theme = false;
+                        if matches!(self.cfg.theme.as_str(), "breeze_dark" | "breeze_light" | "") {
+                            self.cfg.theme = "breeze_dark".into();
+                        }
+                        changed = true;
+                    }
+                    if ui.selectable_label(mode == "system", "Système").clicked() {
+                        self.cfg.theme_mode = "system".into();
+                        self.cfg.follow_system_theme = true;
+                        changed = true;
+                    }
+                });
                 ui.horizontal(|ui| {
                     let current = crate::ui::theme::THEMES
                         .iter()
                         .find(|(id, _)| *id == self.cfg.theme)
                         .map(|(_, label)| *label)
                         .unwrap_or("Breeze sombre (par défaut)");
-                    egui::ComboBox::from_id_source("theme-picker")
+                    egui::ComboBox::from_id_salt("theme-picker")
                         .selected_text(current)
                         .width(280.0)
                         .show_ui(ui, |ui| {
@@ -584,14 +615,22 @@ impl WhyFiles {
                                     .clicked()
                                 {
                                     self.cfg.theme = (*id).to_string();
+                                    if *id == "custom" {
+                                        self.cfg.theme_mode = "custom".into();
+                                        self.cfg.follow_system_theme = false;
+                                    } else {
+                                        self.cfg.theme_mode = if crate::ui::theme::preset_is_light(id)
+                                        {
+                                            "light".into()
+                                        } else {
+                                            "dark".into()
+                                        };
+                                        self.cfg.follow_system_theme = false;
+                                    }
                                     changed = true;
                                 }
                             }
                         });
-                    ui.checkbox(
-                        &mut self.cfg.follow_system_theme,
-                        "Suivre Windows (clair/sombre)",
-                    );
                 });
                 ui.horizontal(|ui| {
                     ui.label("Accent");
@@ -619,6 +658,51 @@ impl WhyFiles {
                         .size(9.0)
                         .color(crate::ui::theme::p().dim),
                 );
+
+                if self.cfg.theme == "custom" {
+                    let mut tc = self.cfg.theme_custom.clone();
+                    egui::CollapsingHeader::new("Éditeur du thème personnalisé")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            let mut field = |ui: &mut egui::Ui, label: &str, value: &mut String| {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(label).size(10.5));
+                                    let resp = ui.add(
+                                        egui::TextEdit::singleline(value)
+                                            .desired_width(86.0)
+                                            .hint_text("#RRGGBB"),
+                                    );
+                                    if resp.changed() {
+                                        changed = true;
+                                    }
+                                });
+                            };
+                            field(ui, "Fond", &mut tc.bg);
+                            field(ui, "Panneaux", &mut tc.panel);
+                            field(ui, "En-tête", &mut tc.header);
+                            field(ui, "Barre latérale", &mut tc.sidebar);
+                            field(ui, "Lignes alternées", &mut tc.row_alt);
+                            field(ui, "Bordures", &mut tc.border);
+                            field(ui, "Texte", &mut tc.text);
+                            field(ui, "Texte secondaire", &mut tc.dim);
+                            field(ui, "Accent", &mut tc.accent);
+                            field(ui, "Accent foncé", &mut tc.accent_dark);
+                            field(ui, "Boutons", &mut tc.button);
+                            field(ui, "Survol", &mut tc.button_hover);
+                            field(ui, "Sélection", &mut tc.sel);
+                            field(ui, "Succès", &mut tc.green);
+                            field(ui, "Erreur", &mut tc.red);
+                            field(ui, "Alerte", &mut tc.amber);
+                            if ui.button("Réinitialiser le thème personnalisé").clicked() {
+                                self.cfg.theme_custom = Default::default();
+                                changed = true;
+                            }
+                        });
+                    if tc != self.cfg.theme_custom {
+                        self.cfg.theme_custom = tc;
+                        changed = true;
+                    }
+                }
 
                 ui.add_space(12.0);
                 ui.separator();
@@ -649,6 +733,102 @@ impl WhyFiles {
                     .size(9.5)
                     .color(crate::ui::theme::p().dim),
                 );
+
+                ui.add_space(12.0);
+                ui.separator();
+                ui.label(RichText::new("Mises à jour").strong());
+                changed |= ui
+                    .checkbox(
+                        &mut self.cfg.update_auto_check,
+                        "Vérifier automatiquement au démarrage (une fois par 24 h)",
+                    )
+                    .changed();
+                changed |= ui
+                    .checkbox(
+                        &mut self.cfg.notify_updates,
+                        "Notifier quand une mise à jour est disponible",
+                    )
+                    .changed();
+                ui.label(
+                    RichText::new(format!(
+                        "Version {} — {}. Dernière vérification : {}.",
+                        crate::update::CURRENT_VERSION,
+                        crate::update::install_kind().label(),
+                        crate::update::last_check_label(&self.cfg)
+                    ))
+                    .size(10.0)
+                    .color(crate::ui::theme::p().dim),
+                );
+                let checking = self.update.checking || self.update.rx.is_some();
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!checking, egui::Button::new("Vérifier maintenant"))
+                        .clicked()
+                    {
+                        self.start_update_check(ui.ctx());
+                    }
+                    if let Some(info) = self.update.info.clone() {
+                        if self.update.downloaded.is_some() {
+                            if ui.button("Installer et redémarrer").clicked() {
+                                self.install_update(ui.ctx());
+                            }
+                        } else if self.update.progress.is_none() {
+                            if ui.button("Télécharger la mise à jour").clicked() {
+                                self.start_update_download(ui.ctx());
+                            }
+                        }
+                        ui.hyperlink_to(
+                            format!("Notes de la {}", info.tag),
+                            info.html_url.clone(),
+                        );
+                    }
+                    if checking {
+                        ui.spinner();
+                    }
+                });
+                if let Some((done, total)) = self.update.progress {
+                    let frac = if total > 0 {
+                        done as f32 / total as f32
+                    } else {
+                        0.0
+                    };
+                    ui.add(
+                        egui::ProgressBar::new(frac)
+                            .desired_width(360.0)
+                            .text(format!(
+                                "{} / {} Ko",
+                                done / 1024,
+                                total / 1024
+                            )),
+                    );
+                }
+                if let Some(err) = &self.update.error {
+                    ui.label(
+                        RichText::new(err)
+                            .size(10.0)
+                            .color(crate::ui::theme::p().red),
+                    );
+                }
+                if let Some(info) = &self.update.info {
+                    ui.label(
+                        RichText::new(format!(
+                            "Version {} disponible ({} Ko, SHA-256 vérifié).",
+                            info.version,
+                            info.size / 1024
+                        ))
+                        .size(10.5)
+                        .color(crate::ui::theme::p().green),
+                    );
+                    egui::CollapsingHeader::new("Notes de version")
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(crate::ui::elide(&info.notes, 4000))
+                                    .size(10.0)
+                                    .color(crate::ui::theme::p().dim),
+                            );
+                        });
+                }
 
                 ui.add_space(12.0);
                 ui.separator();

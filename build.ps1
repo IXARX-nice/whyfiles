@@ -49,6 +49,12 @@ $stdTarget = Join-Path $root "target\release"
 if ($env:CARGO_TARGET_DIR) {
     New-Item -ItemType Directory -Force -Path $stdTarget | Out-Null
     Copy-Item $exe (Join-Path $stdTarget "whyfiles.exe") -Force
+    # whyfiles.iss prefere C:\wf-target : garder cette copie a jour, sinon le
+    # setup embarque un ancien binaire.
+    $alt = "C:\wf-target\release"
+    if ((Test-Path $alt) -and ($exe -ne (Join-Path $alt "whyfiles.exe"))) {
+        Copy-Item $exe (Join-Path $alt "whyfiles.exe") -Force
+    }
 }
 
 # --- Setup Inno ---

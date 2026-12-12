@@ -10,6 +10,24 @@ les dossiers tout seul.
 
 ---
 
+## Nouveautés 1.5.0
+
+- **Mises à jour OTA (GitHub Releases)** : whyfiles interroge la dernière release du
+  dépôt, compare les versions, télécharge l'asset adapté (installateur ou exe portable)
+  et vérifie son **SHA-256** avant installation. Vérification automatique une fois par
+  24 h, bouton « Vérifier maintenant » dans Paramètres → Mises à jour, notes de version
+  et badge discret dans la barre supérieure. L'installation se fait après confirmation,
+  via un helper qui attend la fermeture de l'app puis la relance.
+- **Clé API chiffrée (DPAPI)** : la clé NVIDIA n'est plus écrite en clair dans
+  `config.json`. Elle est stockée dans `%APPDATA%\whyfiles\secrets.bin`, chiffrée pour
+  le compte Windows courant, avec migration automatique de l'ancienne clé.
+- **Thème personnalisé et modes clair/sombre/système** : en plus des préréglages, un
+  éditeur permet de régler chaque couleur (`#RRGGBB`) avec aperçu immédiat.
+- **Persistance complète de l'affichage** : mode Détails/Compact/Grille, tri et sens,
+  onglets ouverts, onglet actif et taille de fenêtre sont restaurés au démarrage.
+- **Configuration atomique** : `config.json` est écrit via un fichier temporaire, avec
+  sauvegarde débouncée pour éviter les écritures à chaque image.
+
 ## Nouveautés 1.4.0
 
 - **6 thèmes + accent personnalisé** : Breeze sombre, Breeze clair, Nord, Dracula,
@@ -86,7 +104,9 @@ les dossiers tout seul.
 7. Pour créer des fichiers : menu **Agent IA → WhyCode**, choisis un dossier de travail,
    joins éventuellement des fichiers et décris ta demande.
 
-La clé est stockée localement dans `%APPDATA%\whyfiles\config.json`.
+La clé est chiffrée avec DPAPI dans `%APPDATA%\whyfiles\secrets.bin` (compte Windows
+courant) ; `config.json` ne la contient jamais. La variable `NVIDIA_API_KEY` est
+prioritaire si elle est définie.
 
 ## Modèles proposés
 
@@ -160,9 +180,12 @@ src/
   notify.rs    toast Windows + AppUserModelID
   archive.rs   extraction/création ZIP sécurisée
   trash.rs     corbeille Windows (SHFileOperationW)
+  update.rs    OTA GitHub Releases (version, SHA-256, helper d'installation)
+  secrets.rs   clé API chiffrée DPAPI (secrets.bin)
   whycode.rs   assistant de code : prompt, parsing JSON, outils, terminal
   ui/          interface egui (mod.rs, browser.rs, panels.rs, theme.rs)
 installer/     script Inno Setup
+release.ps1    tests, build, tag Git et publication GitHub Releases
 ```
 
 ## Limites assumées
@@ -179,4 +202,4 @@ installer/     script Inno Setup
 
 ---
 
-whyfiles 1.4.0 - Rust · egui · NVIDIA NIM.
+whyfiles 1.5.0 - Rust · egui · NVIDIA NIM.

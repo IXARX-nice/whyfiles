@@ -38,6 +38,44 @@ pub enum SortKey {
     Modified,
 }
 
+impl ViewMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Details => "details",
+            Self::Compact => "compact",
+            Self::Grid => "grid",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "compact" => Self::Compact,
+            "grid" => Self::Grid,
+            _ => Self::Details,
+        }
+    }
+}
+
+impl SortKey {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Size => "size",
+            Self::Kind => "kind",
+            Self::Modified => "modified",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "size" => Self::Size,
+            "kind" => Self::Kind,
+            "modified" => Self::Modified,
+            _ => Self::Name,
+        }
+    }
+}
+
 pub struct Tab {
     pub path: PathBuf,
     pub entries: Vec<Entry>,
@@ -53,7 +91,7 @@ pub struct Tab {
 }
 
 impl Tab {
-    fn new(path: PathBuf) -> Self {
+    fn new(path: PathBuf, cfg: &Config) -> Self {
         Self {
             history: vec![path.clone()],
             path,
@@ -63,9 +101,9 @@ impl Tab {
             anchor: None,
             hist_pos: 0,
             filter: String::new(),
-            sort: SortKey::Name,
-            desc: false,
-            view: ViewMode::Details,
+            sort: SortKey::from_str(&cfg.sort_key),
+            desc: cfg.sort_desc,
+            view: ViewMode::from_str(&cfg.view_mode),
         }
     }
 }
@@ -110,6 +148,18 @@ pub struct PreviewCache {
 pub struct ChatLine {
     pub role: String,
     pub text: String,
+}
+
+/// État de la vérification/téléchargement OTA (GitHub Releases).
+#[derive(Default)]
+pub struct UpdateState {
+    pub checking: bool,
+    pub info: Option<crate::update::ReleaseInfo>,
+    pub error: Option<String>,
+    pub progress: Option<(u64, u64)>,
+    pub downloaded: Option<PathBuf>,
+    pub rx: Option<Receiver<crate::update::UpdateEvent>>,
+    pub auto_checked: bool,
 }
 
 pub struct WhyCodeState {
@@ -214,6 +264,8 @@ pub struct WhyFiles {
     pub auto_last_run: Instant,
     pub auto_cooldown_until: Instant,
     pub dirty: bool,
+    pub last_config_save: Instant,
+    pub update: UpdateState,
     pub last_sort_summary: Option<String>,
     pub whycode: Option<WhyCodeState>,
     pub whycode_open: bool,
@@ -238,10 +290,22 @@ impl WhyFiles {
             .or_else(|| drives.first().cloned())
             .unwrap_or_else(|| PathBuf::from("C:\\"));
 
+        let mut tabs: Vec<Tab> = cfg
+            .open_tabs
+            .iter()
+            .filter(|p| p.is_dir())
+            .take(20)
+            .map(|p| Tab::new(p.clone(), &cfg))
+            .collect();
+        if tabs.is_empty() {
+            tabs.push(Tab::new(start.clone(), &cfg));
+        }
+        let active = cfg.active_tab.min(tabs.len() - 1);
+
         let mut app = Self {
             cfg,
-            tabs: vec![Tab::new(start.clone())],
-            active: 0,
+            tabs,
+            active,
             places,
             drives,
             logo: {
@@ -276,6 +340,8 @@ impl WhyFiles {
             auto_last_run: Instant::now(),
             auto_cooldown_until: Instant::now(),
             dirty: false,
+            last_config_save: Instant::now(),
+            update: UpdateState::default(),
             last_sort_summary: None,
             whycode: None,
             whycode_open: false,
@@ -715,10 +781,12 @@ impl WhyFiles {
 
     pub fn new_tab(&mut self, path: Option<PathBuf>) {
         let path = path.unwrap_or_else(|| self.current_dir());
-        self.tabs.push(Tab::new(path));
+        let tab = Tab::new(path, &self.cfg);
+        self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
         let i = self.active;
         self.reload_tab(i);
+        self.sync_session();
     }
 
     pub fn close_tab(&mut self, i: usize) {
@@ -732,13 +800,34 @@ impl WhyFiles {
                 .first()
                 .map(|(_, p)| p.clone())
                 .unwrap_or_else(|| PathBuf::from("C:\\"));
-            self.tabs.push(Tab::new(home));
+            self.tabs.push(Tab::new(home, &self.cfg));
             self.active = 0;
             self.reload_tab(0);
         } else if self.active >= self.tabs.len() {
             self.active = self.tabs.len() - 1;
         } else if self.active > i {
             self.active -= 1;
+        }
+        self.sync_session();
+    }
+
+    /// Mémorise les onglets, l'onglet actif et la taille de fenêtre.
+    pub fn sync_session(&mut self) {
+        let paths: Vec<PathBuf> = self.tabs.iter().map(|t| t.path.clone()).collect();
+        if self.cfg.open_tabs != paths {
+            self.cfg.open_tabs = paths;
+            self.dirty = true;
+        }
+        if self.cfg.active_tab != self.active {
+            self.cfg.active_tab = self.active;
+            self.dirty = true;
+        }
+        // Conserve aussi le dossier courant pour les anciennes versions.
+        if let Some(p) = self.tabs.get(self.active).map(|t| t.path.clone()) {
+            if self.cfg.last_folder.as_ref() != Some(&p) {
+                self.cfg.last_folder = Some(p);
+                self.dirty = true;
+            }
         }
     }
 
@@ -1413,6 +1502,166 @@ impl WhyFiles {
         }
     }
 
+    fn update_tick(&mut self, ctx: &egui::Context) {
+        let mut events = Vec::new();
+        if let Some(rx) = &self.update.rx {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        let mut finished = false;
+        for ev in events {
+            match ev {
+                crate::update::UpdateEvent::Progress { done, total } => {
+                    self.update.progress = Some((done, total));
+                }
+                crate::update::UpdateEvent::Checked {
+                    release,
+                    etag,
+                    error,
+                } => {
+                    self.update.checking = false;
+                    finished = true;
+                    if error.is_none() {
+                        self.cfg.update_last_check = crate::update::now();
+                    }
+                    if !etag.is_empty() {
+                        self.cfg.update_etag = etag;
+                    }
+                    self.dirty = true;
+                    if let Some(e) = error {
+                        self.update.error = Some(e);
+                    } else {
+                        if let Some(info) = &release {
+                            if self.cfg.notify && self.cfg.notify_updates {
+                                let body = format!(
+                                    "La version {} est disponible. Ouvre Paramètres → Mises à jour.",
+                                    info.version
+                                );
+                                notify::toast(
+                                    "whyfiles · mise à jour",
+                                    &body,
+                                    notify::app_icon_path().as_deref(),
+                                );
+                                self.log_notification("Mise à jour", &body);
+                            }
+                        }
+                        self.update.info = release;
+                    }
+                }
+                crate::update::UpdateEvent::Ready(info) => {
+                    self.update.downloaded =
+                        Some(crate::update::temp_dir().join(&info.asset_name));
+                    self.update.info = Some(info);
+                    self.update.progress = None;
+                    finished = true;
+                }
+                crate::update::UpdateEvent::Error(e) => {
+                    self.update.error = Some(e);
+                    self.update.progress = None;
+                    self.update.checking = false;
+                    finished = true;
+                }
+            }
+        }
+        if finished || self.update.rx.is_none() {
+            self.update.rx = None;
+        }
+        if self.update.rx.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
+
+        if self.cfg.update_auto_check
+            && !self.update.auto_checked
+            && self.update.rx.is_none()
+        {
+            self.update.auto_checked = true;
+            if crate::update::now() - self.cfg.update_last_check >= 86_400 {
+                self.start_update_check(ctx);
+            }
+        }
+    }
+
+    /// Lance une vérification GitHub en arrière-plan.
+    pub fn start_update_check(&mut self, ctx: &egui::Context) {
+        if self.update.rx.is_some() {
+            return;
+        }
+        self.update.checking = true;
+        self.update.error = None;
+        self.update.downloaded = None;
+        self.update.progress = None;
+        let cfg = self.cfg.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.update.rx = Some(rx);
+        std::thread::spawn(move || {
+            let event = match crate::update::check(&cfg) {
+                Ok(result) => crate::update::UpdateEvent::Checked {
+                    release: result.release,
+                    etag: result.etag,
+                    error: None,
+                },
+                Err(e) => crate::update::UpdateEvent::Checked {
+                    release: None,
+                    etag: String::new(),
+                    error: Some(e),
+                },
+            };
+            let _ = tx.send(event);
+        });
+        ctx.request_repaint();
+    }
+
+    /// Télécharge l'asset de la release détectée et vérifie le SHA-256.
+    pub fn start_update_download(&mut self, ctx: &egui::Context) {
+        let Some(info) = self.update.info.clone() else {
+            return;
+        };
+        if self.update.rx.is_some() {
+            return;
+        }
+        self.update.error = None;
+        self.update.downloaded = None;
+        self.update.progress = Some((0, info.size));
+        let dest = crate::update::temp_dir().join(&info.asset_name);
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.update.rx = Some(rx);
+        let path = dest.clone();
+        std::thread::spawn(move || {
+            match crate::update::download(&info, &path, &tx) {
+                Ok(()) => {
+                    let _ = tx.send(crate::update::UpdateEvent::Ready(info));
+                }
+                Err(e) => {
+                    let _ = tx.send(crate::update::UpdateEvent::Error(e));
+                }
+            }
+        });
+        ctx.request_repaint();
+    }
+
+    /// Lance le helper qui installera la mise à jour après fermeture.
+    pub fn install_update(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.update.downloaded.clone() else {
+            return;
+        };
+        let mode = if self.update.info.as_ref().map(|i| {
+            i.asset_name.eq_ignore_ascii_case("WhyFiles-Setup.exe")
+        }).unwrap_or(false)
+        {
+            "setup"
+        } else {
+            "portable"
+        };
+        match crate::update::launch_apply(&path, mode) {
+            Ok(()) => {
+                self.quitting = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Err(e) => self.update.error = Some(e),
+        }
+    }
+
     fn auto_tick(&mut self, ctx: &egui::Context) {
         if !self.cfg.auto_watch || self.busy.is_some() {
             return;
@@ -1901,8 +2150,20 @@ impl eframe::App for WhyFiles {
         self.handle_agent_events(ctx);
         self.handle_whycode_events(ctx);
         self.poll_tray(ctx);
+        self.update_tick(ctx);
+
+        if let Some(rect) = ctx.input(|i| i.viewport().inner_rect) {
+            let size = [rect.width(), rect.height()];
+            if (self.cfg.window_size[0] - size[0]).abs() > 1.0
+                || (self.cfg.window_size[1] - size[1]).abs() > 1.0
+            {
+                self.cfg.window_size = size;
+            }
+        }
 
         if ctx.input(|i| i.viewport().close_requested()) {
+            self.sync_session();
+            self.dirty = true;
             if !self.quitting && self.cfg.close_to_tray && self.tray.is_some() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 if let Some(t) = &self.tray {
@@ -1959,9 +2220,13 @@ impl eframe::App for WhyFiles {
             self.apply(ctx, action);
         }
 
-        if self.dirty {
+        if self.last_config_save.elapsed() >= Duration::from_secs(2) {
+            self.sync_session();
+        }
+        if self.dirty && self.last_config_save.elapsed() >= Duration::from_millis(500) {
             if self.cfg.save().is_ok() {
                 self.dirty = false;
+                self.last_config_save = Instant::now();
             }
         }
 
