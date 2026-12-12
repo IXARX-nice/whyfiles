@@ -51,7 +51,7 @@ if ($Matches[1] -ne $version) { throw "installer/whyfiles.iss : MyAppVersion=$($
 if ($iss -notmatch 'VersionInfoVersion=([0-9.]+)') { throw "VersionInfoVersion introuvable" }
 if ($Matches[1] -ne "$version.0") { throw "VersionInfoVersion=$($Matches[1]) != $version.0" }
 
-$readme = Get-Content (Join-Path $root "README.md") -Raw
+$readme = Get-Content (Join-Path $root "README.md") -Raw -Encoding UTF8
 if ($readme -notmatch "whyfiles\s+$([regex]::Escape($version))") {
     throw "README.md ne mentionne pas la version $version"
 }
@@ -146,9 +146,10 @@ $payload = @{
     draft      = [bool]$Draft
     prerelease = $false
 } | ConvertTo-Json -Depth 4
+$bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
 $release = Invoke-RestMethod -Method Post `
     -Uri "https://api.github.com/repos/IXARX-nice/whyfiles/releases" `
-    -Headers $headers -Body $payload -ContentType "application/json"
+    -Headers $headers -Body $bodyBytes -ContentType "application/json; charset=utf-8"
 
 # --- Upload des assets ---
 $uploadBase = ($release.upload_url -replace '\{.*$', '')
