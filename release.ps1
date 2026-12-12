@@ -147,18 +147,36 @@ $payload = @{
     prerelease = $false
 } | ConvertTo-Json -Depth 4
 $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
-$release = Invoke-RestMethod -Method Post `
-    -Uri "https://api.github.com/repos/IXARX-nice/whyfiles/releases" `
-    -Headers $headers -Body $bodyBytes -ContentType "application/json; charset=utf-8"
+$release = $null
+try {
+    $release = Invoke-RestMethod -Method Post `
+        -Uri "https://api.github.com/repos/IXARX-nice/whyfiles/releases" `
+        -Headers $headers -Body $bodyBytes -ContentType "application/json; charset=utf-8"
+} catch {
+    # Une release peut deja exister si le script est relance : on la reutilise.
+    $code = $_.Exception.Response.StatusCode.value__
+    if ($code -eq 422) {
+        $release = Invoke-RestMethod `
+            -Uri "https://api.github.com/repos/IXARX-nice/whyfiles/releases/tags/$tag" `
+            -Headers $headers
+    } else {
+        throw
+    }
+}
 
 # --- Upload des assets ---
-$uploadBase = ($release.upload_url -replace '\{.*$', '')
+$uploadBase = "https://uploads.github.com/repos/IXARX-nice/whyfiles/releases/$($release.id)/assets"
+$existingNames = @($release.assets | ForEach-Object { $_.name })
 foreach ($asset in @(
         @{ Path = $setup; Name = "WhyFiles-Setup.exe"; Type = "application/octet-stream" },
         @{ Path = $portable; Name = "whyfiles.exe"; Type = "application/octet-stream" },
         @{ Path = $latestPath; Name = "latest.json"; Type = "application/json" }
     )) {
-    $url = "$uploadBase?name=$($asset.Name)"
+    if ($existingNames -contains $asset.Name) {
+        Write-Host "$($asset.Name) deja present, ignore." -ForegroundColor Yellow
+        continue
+    }
+    $url = "${uploadBase}?name=$($asset.Name)"
     Write-Host "Envoi de $($asset.Name)..." -ForegroundColor Cyan
     Invoke-RestMethod -Method Post -Uri $url -Headers $headers `
         -InFile $asset.Path -ContentType $asset.Type | Out-Null
