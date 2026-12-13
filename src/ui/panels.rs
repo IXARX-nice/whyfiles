@@ -888,10 +888,15 @@ impl WhyFiles {
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(true)
-                .default_width(700.0)
-                .default_height(610.0)
+                .default_size([760.0, 640.0])
+                .min_size([520.0, 420.0])
+                .max_width(880.0)
                 .show(ctx, |ui| {
-                    ui.horizontal(|ui| {
+                    // egui agrandit une fenêtre redimensionnable pour contenir son
+                    // contenu. On borne donc la largeur disponible : les rangées
+                    // passent à la ligne au lieu d'élargir la fenêtre.
+                    ui.set_max_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(
                             RichText::new("Dossier de travail")
                                 .size(10.5)
@@ -908,25 +913,17 @@ impl WhyFiles {
                         if ui.button("Nouvelle conversation").clicked() {
                             clear = true;
                         }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .button("Réduire")
-                                .on_hover_text("Masquer WhyCode : la pastille « agent en cours… » reste visible")
-                                .clicked()
-                            {
-                                w.minimized = true;
-                            }
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.checkbox(
-                                &mut w.auto_apply,
-                                "Appliquer sans confirmation",
-                            );
-                            ui.checkbox(
-                                &mut self.cfg.code_show_thinking,
-                                "Réflexion en direct",
-                            );
-                        });
+                        if ui
+                            .button("Réduire")
+                            .on_hover_text("Masquer WhyCode : la pastille « agent en cours… » reste visible")
+                            .clicked()
+                        {
+                            w.minimized = true;
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.checkbox(&mut w.auto_apply, "Appliquer sans confirmation");
+                        ui.checkbox(&mut self.cfg.code_show_thinking, "Réflexion en direct");
                     });
                     ui.label(
                         RichText::new(
@@ -1037,13 +1034,16 @@ impl WhyFiles {
                                             .color(crate::ui::theme::p().amber),
                                         );
                                         for a in w.pending.iter().take(14) {
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "  {} · {}",
-                                                    a.op, a.path
-                                                ))
-                                                .size(10.5)
-                                                .color(crate::ui::theme::p().dim),
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(format!(
+                                                        "  {} · {}",
+                                                        a.op, a.path
+                                                    ))
+                                                    .size(10.5)
+                                                    .color(crate::ui::theme::p().dim),
+                                                )
+                                                .truncate(),
                                             );
                                         }
                                     }
@@ -1066,8 +1066,13 @@ impl WhyFiles {
                             .default_open(false)
                             .show(ui, |ui| {
                                 for line in w.log.iter().rev().take(30) {
-                                    ui.label(
-                                        RichText::new(line).size(10.0).color(crate::ui::theme::p().dim),
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(line)
+                                                .size(10.0)
+                                                .color(crate::ui::theme::p().dim),
+                                        )
+                                        .truncate(),
                                     );
                                 }
                             });
@@ -1121,7 +1126,7 @@ impl WhyFiles {
 
                     let resp = ui.add(
                         egui::TextEdit::multiline(&mut w.input)
-                            .desired_width(f32::INFINITY)
+                            .desired_width(ui.available_width())
                             .desired_rows(3)
                             .hint_text("Décris ce que tu veux créer ou modifier…"),
                     );
@@ -1233,8 +1238,10 @@ impl WhyFiles {
             .collapsible(false)
             .resizable(true)
             .default_width(560.0)
+            .max_width(760.0)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
+                ui.set_max_width(ui.available_width());
                 ui.label(
                     RichText::new("Ces commandes vont s'exécuter dans le dossier de travail :")
                         .strong(),
@@ -1243,11 +1250,14 @@ impl WhyFiles {
                     .max_height(220.0)
                     .show(ui, |ui| {
                         for a in &actions {
-                            ui.label(
-                                RichText::new(format!("• {}", a.content))
-                                    .monospace()
-                                    .size(11.0)
-                                    .color(crate::ui::theme::p().amber),
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("• {}", a.content))
+                                        .monospace()
+                                        .size(11.0)
+                                        .color(crate::ui::theme::p().amber),
+                                )
+                                .truncate(),
                             );
                         }
                     });

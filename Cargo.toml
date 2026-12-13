@@ -1,6 +1,6 @@
 [package]
 name = "whyfiles"
-version = "1.5.0"
+version = "1.5.1"
 edition = "2021"
 description = "whyfiles - explorateur de fichiers ultra leger avec tri automatique par IA NVIDIA"
 authors = ["whyfiles"]

@@ -10,6 +10,13 @@ les dossiers tout seul.
 
 ---
 
+## Nouveautés 1.5.1
+
+- **Correctif — fenêtre WhyCode** : la fenêtre ne s'élargit plus toute seule à
+  l'ouverture. Les rangées d'en-tête (dossier de travail, boutons, cases à cocher)
+  passent à la ligne, la largeur est bornée et les longues lignes (journal, plan
+  en attente, commandes) sont tronquées au lieu de pousser la fenêtre.
+
 ## Nouveautés 1.5.0
 
 - **Mises à jour OTA (GitHub Releases)** : whyfiles interroge la dernière release du
@@ -202,4 +209,4 @@ release.ps1    tests, build, tag Git et publication GitHub Releases
 
 ---
 
-whyfiles 1.5.0 - Rust · egui · NVIDIA NIM.
+whyfiles 1.5.1 - Rust · egui · NVIDIA NIM.
