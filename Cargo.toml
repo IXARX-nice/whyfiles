@@ -1,6 +1,6 @@
 [package]
 name = "whyfiles"
-version = "1.5.1"
+version = "1.5.2"
 edition = "2021"
 description = "whyfiles - explorateur de fichiers ultra leger avec tri automatique par IA NVIDIA"
 authors = ["whyfiles"]
@@ -13,7 +13,6 @@ ureq = { version = "2.10", features = ["json"] }
 crossbeam-channel = "0.5"
 raw-window-handle = "0.6"
 zip = { version = "2.2", default-features = false, features = ["deflate", "bzip2", "zstd"] }
-rfd = "0.14"
 tauri-winrt-notification = "0.8"
 open = "5"
 time = { version = "0.3", features = ["formatting", "local-offset"] }

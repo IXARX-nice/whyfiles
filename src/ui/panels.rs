@@ -446,16 +446,17 @@ impl WhyFiles {
                 });
                 ui.horizontal(|ui| {
                     if ui.button("Choisir un dossier…").clicked() {
-                        let mut dialog = rfd::FileDialog::new();
-                        if let Some(start) = self.cfg.auto_folder.clone().or_else(|| Some(self.current_dir())) {
-                            dialog = dialog.set_directory(start);
-                        }
-                        if let Some(dir) = dialog.pick_folder() {
-                            self.cfg.auto_folder = Some(dir);
-                            self.cfg.auto_watch = true;
-                            self.auto_last_count = 0;
-                            changed = true;
-                        }
+                        let start = self
+                            .cfg
+                            .auto_folder
+                            .clone()
+                            .unwrap_or_else(|| self.current_dir());
+                        self.open_picker(
+                            super::picker::PickerKind::Folder,
+                            super::picker::PickerTarget::AutoFolder,
+                            "Dossier surveillé",
+                            start,
+                        );
                     }
                     if ui.button("Dossier affiché").clicked() {
                         self.cfg.auto_folder = Some(self.current_dir());
@@ -516,22 +517,17 @@ impl WhyFiles {
                 });
                 ui.horizontal(|ui| {
                     if ui.button("Choisir un dossier…").clicked() {
-                        let mut dialog = rfd::FileDialog::new();
-                        if let Some(start) = self
+                        let start = self
                             .cfg
                             .code_workspace
                             .clone()
-                            .or_else(|| Some(self.current_dir()))
-                        {
-                            dialog = dialog.set_directory(start);
-                        }
-                        if let Some(dir) = dialog.pick_folder() {
-                            self.cfg.code_workspace = Some(dir.clone());
-                            if let Some(w) = &mut self.whycode {
-                                w.workspace = dir;
-                            }
-                            changed = true;
-                        }
+                            .unwrap_or_else(|| self.current_dir());
+                        self.open_picker(
+                            super::picker::PickerKind::Folder,
+                            super::picker::PickerTarget::CodeWorkspace,
+                            "Dossier de travail WhyCode",
+                            start,
+                        );
                     }
                     if ui.button("Ouvrir WhyCode").clicked() {
                         self.open_whycode();
@@ -877,8 +873,8 @@ impl WhyFiles {
         let mut apply = false;
         let mut clear = false;
         let mut choose_ws = false;
+        let mut choose_files = false;
         let mut detach: Option<usize> = None;
-        let mut attach: Vec<PathBuf> = Vec::new();
 
         {
             let Some(w) = self.whycode.as_mut() else {
@@ -1084,13 +1080,7 @@ impl WhyFiles {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         if ui.button("Joindre des fichiers…").clicked() {
-                            let mut dialog = rfd::FileDialog::new();
-                            if w.workspace.is_dir() {
-                                dialog = dialog.set_directory(&w.workspace);
-                            }
-                            if let Some(files) = dialog.pick_files() {
-                                attach = files;
-                            }
+                            choose_files = true;
                         }
                         if ui
                             .add_enabled(
@@ -1164,25 +1154,30 @@ impl WhyFiles {
             self.whycode_open = false;
         }
         if choose_ws {
-            if let Some(dir) = rfd::FileDialog::new()
-                .set_title("Dossier de travail WhyCode")
-                .pick_folder()
-            {
-                if let Some(w) = &mut self.whycode {
-                    w.workspace = dir.clone();
-                }
-                self.cfg.code_workspace = Some(dir);
-                self.dirty = true;
-            }
+            let start = self
+                .whycode
+                .as_ref()
+                .map(|w| w.workspace.clone())
+                .unwrap_or_else(|| self.current_dir());
+            self.open_picker(
+                super::picker::PickerKind::Folder,
+                super::picker::PickerTarget::CodeWorkspace,
+                "Dossier de travail WhyCode",
+                start,
+            );
         }
-        if let Some(files) = (!attach.is_empty()).then_some(attach) {
-            if let Some(w) = &mut self.whycode {
-                for f in files {
-                    if !w.attachments.contains(&f) {
-                        w.attachments.push(f);
-                    }
-                }
-            }
+        if choose_files {
+            let start = self
+                .whycode
+                .as_ref()
+                .map(|w| w.workspace.clone())
+                .unwrap_or_else(|| self.current_dir());
+            self.open_picker(
+                super::picker::PickerKind::Files,
+                super::picker::PickerTarget::Attachments,
+                "Joindre des fichiers",
+                start,
+            );
         }
         if let Some(i) = detach {
             if let Some(w) = &mut self.whycode {

@@ -44,11 +44,7 @@ impl WhyFiles {
                         ui.separator();
                         let p = self.current_dir();
                         if ui.button("Trier ce dossier avec l'IA").clicked() {
-                            actions.push(Action::SortAi(p.clone()));
-                            ui.close_menu();
-                        }
-                        if ui.button("Ouvrir dans l'explorateur Windows").clicked() {
-                            actions.push(Action::OpenExplorer(p));
+                            actions.push(Action::SortAi(p));
                             ui.close_menu();
                         }
                         ui.separator();
@@ -1614,12 +1610,8 @@ fn context_items(
         actions.push(Action::CopyPath(e.path.clone()));
         ui.close_menu();
     }
-    if ui.button("Afficher dans l'explorateur Windows").clicked() {
-        actions.push(Action::OpenExplorer(if e.is_dir {
-            e.path.clone()
-        } else {
-            e.path.parent().unwrap_or(Path::new("C:\\")).to_path_buf()
-        }));
+    if ui.button("Afficher dans whyfiles").clicked() {
+        actions.push(Action::Reveal(e.path.clone()));
         ui.close_menu();
     }
     if ui.button("Déplacer vers…").clicked() {

@@ -94,7 +94,7 @@ Corbeille et archives :
 
 Système et web :
 - "open" : ouvrir un fichier avec l'application par défaut ("path":"notes.txt")
-- "reveal" : afficher dans l'Explorateur Windows ("path":"notes.txt")
+- "reveal" : afficher un fichier ou un dossier dans whyfiles ("path":"notes.txt") — aucune fenêtre Windows n'est ouverte
 - "fetch_url" : télécharger le texte d'une page web ("path":"https://exemple.fr")
 - "search_web" : recherche web DuckDuckGo ("content":"requête")
 
@@ -232,9 +232,16 @@ pub fn execute_action_opts(
     action: &CodeAction,
     allow_terminal: bool,
 ) -> Result<String, String> {
+    // Terminal, recherche web et téléchargement d'URL n'utilisent pas de
+    // chemin dans le dossier de travail : ne pas leur appliquer `resolve`,
+    // sinon une commande sans "path" échoue avec « chemin interdit ».
+    let needs_path = !matches!(
+        action.op.as_str(),
+        "terminal" | "search_web" | "fetch_url"
+    );
     let list_root = matches!(action.op.as_str(), "list" | "search" | "grep")
         && matches!(action.path.trim(), "." | "" | "/");
-    let path = if list_root {
+    let path = if !needs_path || list_root {
         workspace.to_path_buf()
     } else {
         resolve(workspace, &action.path)
@@ -415,8 +422,14 @@ pub fn execute_action_opts(
             ))
         }
         "open" => {
-            open::that(&path).map_err(|e| e.to_string())?;
-            Ok(format!("ouvert : {}", path.display()))
+            if path.is_dir() {
+                // Aucune fenêtre de l'explorateur Windows n'est ouverte :
+                // le dossier est simplement signalé à l'interface.
+                Ok(format!("dossier : {}", path.display()))
+            } else {
+                open::that(&path).map_err(|e| e.to_string())?;
+                Ok(format!("ouvert : {}", path.display()))
+            }
         }
         "reveal" => {
             let target = if path.is_dir() {
@@ -424,8 +437,8 @@ pub fn execute_action_opts(
             } else {
                 path.parent().unwrap_or(&path).to_path_buf()
             };
-            open::that(&target).map_err(|e| e.to_string())?;
-            Ok(format!("affiché : {}", target.display()))
+            // L'interface affiche le dossier dans un onglet de whyfiles.
+            Ok(format!("affiché dans whyfiles : {}", target.display()))
         }
         "fetch_url" => {
             let url = action.path.trim();
@@ -1131,6 +1144,56 @@ mod tests {
         assert!(r.actions[7].is_terminal());
         assert_eq!(r.actions[5].to, "ancien");
         assert_eq!(r.actions[5].content, "nouveau");
+    }
+
+    #[test]
+    fn terminal_without_path_is_not_rejected() {
+        // Régression : le terminal n'a pas de "path", il ne doit pas passer
+        // par resolve() ni renvoyer « chemin interdit ».
+        let action = CodeAction {
+            op: "terminal".into(),
+            path: String::new(),
+            to: String::new(),
+            content: "echo bonjour".into(),
+        };
+        let err = execute_action_opts(&std::env::temp_dir(), &action, false).unwrap_err();
+        assert!(err.contains("désactivé"), "erreur inattendue : {err}");
+    }
+
+    #[test]
+    fn reveal_stays_inside_the_app() {
+        // Révéler un élément ne doit jamais lancer l'explorateur Windows :
+        // l'interface ouvre le dossier dans un onglet de whyfiles.
+        let ws = std::env::temp_dir();
+        let name = format!("whyfiles-reveal-{}.txt", std::process::id());
+        let file = ws.join(&name);
+        std::fs::write(&file, "test").unwrap();
+        let action = CodeAction {
+            op: "reveal".into(),
+            path: name,
+            to: String::new(),
+            content: String::new(),
+        };
+        let out = execute_action_opts(&ws, &action, false).unwrap();
+        assert!(out.contains("whyfiles"), "sortie inattendue : {out}");
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn open_directory_does_not_launch_explorer() {
+        let ws = std::env::temp_dir();
+        let name = format!("whyfiles-open-{}", std::process::id());
+        let sub = ws.join(&name);
+        std::fs::create_dir_all(&sub).unwrap();
+        let action = CodeAction {
+            op: "open".into(),
+            path: name,
+            to: String::new(),
+            content: String::new(),
+        };
+        let out = execute_action_opts(&ws, &action, false).unwrap();
+        assert!(out.starts_with("dossier"), "sortie inattendue : {out}");
+        let _ = std::fs::remove_dir(&sub);
     }
 
     #[test]

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 mod browser;
 mod panels;
+mod picker;
 pub mod theme;
 
 use crate::whycode::CodeAction;
@@ -225,7 +226,7 @@ pub enum Action {
     Unpin(PathBuf),
     SetAuto(PathBuf, bool),
     TogglePreview,
-    OpenExplorer(PathBuf),
+    Reveal(PathBuf),
     About,
 }
 
@@ -249,6 +250,8 @@ pub struct WhyFiles {
     pub renaming: Option<RenameState>,
     pub deleting: Option<DeleteState>,
     pub move_dialog: Option<MoveDialog>,
+    /// Sélecteur de fichiers/dossiers intégré (aucune fenêtre système).
+    pub picker: Option<picker::PickerState>,
     /// Actions WhyCode en attente d'une confirmation (terminal).
     pub code_confirm: Option<Vec<crate::whycode::CodeAction>>,
     /// Historique des notifications Windows envoyées pendant la session.
@@ -327,6 +330,7 @@ impl WhyFiles {
             renaming: None,
             deleting: None,
             move_dialog: None,
+            picker: None,
             code_confirm: None,
             notification_log: Vec::new(),
             filter_focus: false,
@@ -1269,6 +1273,7 @@ impl WhyFiles {
     }
 
     pub fn run_code_actions(&mut self, ctx: &egui::Context) {
+        let mut reveals: Vec<PathBuf> = Vec::new();
         let (done, failed, workspace) = {
             let Some(w) = &mut self.whycode else {
                 return;
@@ -1289,6 +1294,13 @@ impl WhyFiles {
                 match crate::whycode::execute_action_opts(&w.workspace, &a, allow_terminal) {
                     Ok(detail) => {
                         done += 1;
+                        if a.op == "reveal" {
+                            if let Some(p) =
+                                crate::whycode::resolve(&w.workspace, &a.path)
+                            {
+                                reveals.push(p);
+                            }
+                        }
                         logs.push(format!("{} · {}", a.op, a.path));
                         w.messages.push(ChatLine {
                             role: "result_ok".into(),
@@ -1320,6 +1332,9 @@ impl WhyFiles {
             }
             (done, !errors.is_empty(), w.workspace.display().to_string())
         };
+        for p in reveals {
+            self.reveal_in_app(&p);
+        }
         self.reload_active();
         self.preview_cache = None;
         self.set_notice(
@@ -1356,6 +1371,7 @@ impl WhyFiles {
         let Some(w) = &mut self.whycode else {
             return;
         };
+        let mut reveals: Vec<PathBuf> = Vec::new();
         let mut notify_done: Option<String> = None;
         let mut notify_err: Option<String> = None;
         if disconnected && events.is_empty() {
@@ -1404,6 +1420,11 @@ impl WhyFiles {
                     ok,
                     detail,
                 } => {
+                    if ok && action.op == "reveal" {
+                        if let Some(p) = crate::whycode::resolve(&w.workspace, &action.path) {
+                            reveals.push(p);
+                        }
+                    }
                     w.messages.push(ChatLine {
                         role: if ok { "result_ok".into() } else { "result_err".into() },
                         text: format!(
@@ -1450,6 +1471,9 @@ impl WhyFiles {
         if acted {
             self.reload_active();
             self.preview_cache = None;
+        }
+        for p in reveals {
+            self.reveal_in_app(&p);
         }
         if self.cfg.notify && self.cfg.notify_whycode {
             if let Some(msg) = notify_err {
@@ -1853,6 +1877,32 @@ impl WhyFiles {
     // -----------------------------------------------------------------------
     // Actions
     // -----------------------------------------------------------------------
+    /// Affiche un élément dans whyfiles : navigue vers son dossier puis le
+    /// sélectionne. Aucune fenêtre de l'explorateur Windows n'est ouverte.
+    fn reveal_in_app(&mut self, path: &Path) {
+        let dir = if path.is_dir() {
+            path.to_path_buf()
+        } else {
+            path.parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| path.to_path_buf())
+        };
+        if !dir.is_dir() {
+            return;
+        }
+        let i = self.active;
+        if self.tabs.get(i).map(|t| t.path != dir).unwrap_or(true) {
+            self.navigate_tab(i, dir, true);
+        }
+        if path.is_file() {
+            if let Some(t) = self.tabs.get_mut(i) {
+                t.selection.clear();
+                t.selection.insert(path.to_path_buf());
+                t.anchor = Some(path.to_path_buf());
+            }
+        }
+    }
+
     fn apply(&mut self, ctx: &egui::Context, action: Action) {
         match action {
             Action::Navigate(path) => {
@@ -1981,9 +2031,7 @@ impl WhyFiles {
                 self.cfg.show_preview = !self.cfg.show_preview;
                 self.dirty = true;
             }
-            Action::OpenExplorer(path) => {
-                let _ = std::process::Command::new("explorer.exe").arg(path).spawn();
-            }
+            Action::Reveal(path) => self.reveal_in_app(&path),
             Action::About => {
                 self.about_open = true;
             }
@@ -2207,6 +2255,7 @@ impl eframe::App for WhyFiles {
         self.draw_settings(ctx);
         self.draw_whycode(ctx);
         self.draw_dialogs(ctx, &mut actions);
+        self.draw_picker(ctx);
         self.draw_about(ctx);
         self.draw_busy(ctx);
         self.draw_notice(ctx);

@@ -10,6 +10,19 @@ les dossiers tout seul.
 
 ---
 
+## Nouveautés 1.5.2
+
+- **Sélecteurs intégrés** : joindre des fichiers, choisir le dossier de travail de
+  WhyCode ou le dossier surveillé se fait désormais dans une fenêtre whyfiles
+  (navigation, disques, raccourcis, chemin direct). La dépendance `rfd` est retirée :
+  plus aucune boîte de dialogue de l'explorateur Windows n'apparaît.
+- **Révélation sans Explorateur** : « Afficher dans whyfiles » (clic droit) et l'action
+  `reveal` de WhyCode ouvrent le dossier et sélectionnent l'élément **dans l'application**.
+  Le menu « Ouvrir dans l'explorateur Windows » est supprimé.
+- **Correctif — terminal WhyCode** : une commande sans `path` n'échoue plus avec
+  « chemin interdit ». Les actions `terminal`, `search_web` et `fetch_url`, qui n'ont pas
+  de chemin relatif, ne passent plus par la validation des chemins.
+
 ## Nouveautés 1.5.1
 
 - **Correctif — fenêtre WhyCode** : la fenêtre ne s'élargit plus toute seule à
@@ -48,7 +61,7 @@ les dossiers tout seul.
 - **Déplacer vers…** : sélecteur de destination **intégré** (navigation, disques,
   création de dossier), sans dialogue Windows.
 - **WhyCode enrichi** : recherche de fichiers, grep, métadonnées, empreinte, remplacement
-  de texte, ZIP, corbeille, ouverture/révélation dans l'Explorateur, téléchargement
+  de texte, ZIP, corbeille, ouverture/révélation dans whyfiles, téléchargement
   d'URL, recherche web DuckDuckGo et **terminal** (PowerShell/cmd, confirmation
   obligatoire, délai 30 s). Le prompt décrit les outils réellement disponibles.
 - **WhyCode réductible** : bouton « Réduire », option de réduction automatique pendant
@@ -63,6 +76,9 @@ les dossiers tout seul.
   cliquable (Ctrl+L pour saisir un chemin), barre latérale (dossiers personnels, disques,
   favoris épinglés), panneau d'aperçu (métadonnées + aperçu texte), filtre instantané.
 - **3 modes d'affichage** : Détails (colonnes triables), Compact, Grille d'icônes.
+- **Sélecteurs intégrés** : pièces jointes de WhyCode, dossier de travail et dossier
+  surveillé se choisissent dans une fenêtre whyfiles (navigation, disques, raccourcis,
+  chemin direct) — aucune boîte de dialogue de l'explorateur Windows.
 - **Glisser-déposer** : attrape un fichier ou une sélection (Ctrl/Shift) et dépose-le sur
   un dossier, un favori, un disque, une miette du fil d'Ariane ou la barre latérale.
   Un fantôme suit le curseur et la cible s'illumine. Menu contextuel → **Déplacer vers…**
@@ -209,4 +225,4 @@ release.ps1    tests, build, tag Git et publication GitHub Releases
 
 ---
 
-whyfiles 1.5.1 - Rust · egui · NVIDIA NIM.
+whyfiles 1.5.2 - Rust · egui · NVIDIA NIM.

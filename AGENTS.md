@@ -3,7 +3,7 @@
 ## Projet
 - `whyfiles/` est le dépôt Git **et** la crate Rust ; la racine du workspace n'est qu'un conteneur.
 - Application Windows 10/11 uniquement, binaire unique eframe/egui/glow, interface **en français** (libellés, erreurs, notifications).
-- Modules : `ai.rs` (NVIDIA NIM), `whycode.rs` (agent), `trash.rs` (corbeille), `archive.rs` (ZIP), `update.rs` (OTA GitHub), `secrets.rs` (clé DPAPI), `ui/{mod,browser,panels,theme}.rs`, `config.rs`, `instance.rs` (mono-instance).
+- Modules : `ai.rs` (NVIDIA NIM), `whycode.rs` (agent), `trash.rs` (corbeille), `archive.rs` (ZIP), `update.rs` (OTA GitHub), `secrets.rs` (clé DPAPI), `ui/{mod,browser,panels,picker,theme}.rs`, `config.rs`, `instance.rs` (mono-instance).
 - Pas de CI, ni formateur/linter configuré ; la release est construite et testée localement.
 
 ## Build
@@ -22,7 +22,7 @@
 - `live_modify_attached` accepte un `write` complet **ou** un `append` : ne pas coder en dur l'op attendue.
 
 ## Version, OTA et release
-- Version actuelle : **1.5.1** (correctif fenêtre WhyCode ; voir « Pièges vérifiés »).
+- Version actuelle : **1.5.2** (sélecteurs intégrés, révélation dans whyfiles, correctif terminal WhyCode ; voir « Pièges vérifiés »).
 - Version à synchroniser partout : `Cargo.toml`, `installer/whyfiles.iss` (`MyAppVersion`, `VersionInfoVersion`, `VersionInfoProductVersion`) et pied de `README.md`.
 - **Le tag Git `vX.Y.Z` est la source de vérité de l'OTA.** `src/update.rs` lit `releases/latest` de `IXARX-nice/whyfiles`, refuse les versions égales/antérieures et les pré-releases, puis télécharge :
   - installé (`%LOCALAPPDATA%\Programs\whyfiles`) → `WhyFiles-Setup.exe`, installation silencieuse Inno ;
@@ -50,6 +50,8 @@
 - Fermeture : avec `close_to_tray`, la fenêtre est déplacée hors écran et non détruite ; le tray et `auto_tick` dépendent de ce comportement. L'OTA force `quitting` avant `ViewportCommand::Close`.
 - Fenêtres egui (correctif 1.5.1) : une `egui::Window` redimensionnable **s'élargit pour contenir son contenu et ne rétrécit jamais** — c'est ce qui faisait grossir la fenêtre WhyCode à l'ouverture. Ne pas empiler deux `with_layout(right_to_left)` dans un `ui.horizontal` (chaque sous-rangée réclame la largeur restante) ; utiliser `horizontal_wrapped`, borner la taille (`default_size`, `min_size`, `max_width`) et `ui.set_max_width(ui.available_width())`, puis tronquer les longues lignes (journal, chemins) avec `egui::Label::new(...).truncate()`.
 - WhyCode : `resolve` interdit chemins absolus et `..` ; `MAX_STEPS = 6` ; le terminal n'est **jamais** auto-appliqué (confirmation obligatoire, timeout 30 s).
+- Actions sans chemin : `terminal`, `search_web` et `fetch_url` ne doivent **pas** passer par `resolve` dans `execute_action_opts`, sinon elles échouent avec « chemin interdit » (chemin vide).
+- Aucune fenêtre de l'explorateur Windows : ne pas réintroduire `rfd` ni de dialogue natif — utiliser `ui/picker.rs` (`open_picker`, `draw_picker`) pour les fichiers et dossiers. Ne jamais lancer `explorer.exe`, et ne pas appeler `open::that` sur un dossier : `Action::Reveal` / `reveal_in_app` ouvre le dossier dans un onglet et sélectionne l'élément.
 - Nouvel outil WhyCode : mettre à jour `system_prompt`, le mapping de `parse_reply` et `execute_action_opts` ; garder les actions sensibles confirmées.
 - Thèmes : toute couleur passe par `ui::theme::p()` ; ne pas réintroduire de constantes `C_*`.
 - La config et `secrets.bin` vivent dans `%APPDATA%\whyfiles` ; ne jamais les copier dans le dépôt.
