@@ -1,5 +1,5 @@
 #define MyAppName "whyfiles"
-#define MyAppVersion "1.5.2"
+#define MyAppVersion "1.5.3"
 #define MyAppPublisher "whyfiles"
 #define MyAppExeName "whyfiles.exe"
 
@@ -30,10 +30,10 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=1.5.2.0
+VersionInfoVersion=1.5.3.0
 VersionInfoDescription=whyfiles - explorateur de fichiers avec tri IA NVIDIA
 VersionInfoProductName=whyfiles
-VersionInfoProductVersion=1.5.2
+VersionInfoProductVersion=1.5.3
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"

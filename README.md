@@ -10,6 +10,16 @@ les dossiers tout seul.
 
 ---
 
+## Nouveautés 1.5.3
+
+- **Correctif — commandes du terminal** : toute commande échouait avec
+  « code de sortie 1 » / « La syntaxe du nom de fichier, de répertoire ou de volume est
+  incorrecte ». La sortie est maintenant redirigée par le processus lui-même (plus de
+  chaîne `> "chemin"` ré-échappée passée à `cmd`), et les accents sont décodés
+  correctement (UTF-8, UTF-16 ou page de code console).
+- **Tests** : commande simple, commande entre guillemets, accents et code de sortie non
+  nul sont couverts.
+
 ## Nouveautés 1.5.2
 
 - **Sélecteurs intégrés** : joindre des fichiers, choisir le dossier de travail de
@@ -225,4 +235,4 @@ release.ps1    tests, build, tag Git et publication GitHub Releases
 
 ---
 
-whyfiles 1.5.2 - Rust · egui · NVIDIA NIM.
+whyfiles 1.5.3 - Rust · egui · NVIDIA NIM.

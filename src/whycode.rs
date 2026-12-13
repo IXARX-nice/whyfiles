@@ -734,6 +734,54 @@ fn url_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+/// Décode la sortie d'une commande `cmd` : UTF-16LE avec BOM, UTF-8 valide,
+/// puis page de code OEM (accents de la console), et enfin Latin-1. Sans ce
+/// repli, « é » arrivait comme un octet 0x82 et disparaissait à l'affichage.
+fn decode_cmd_output(bytes: &[u8]) -> String {
+    if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return s.to_string();
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Globalization::MultiByteToWideChar;
+        // 1 = CP_OEMCP : page de code de la console (850 en français).
+        const CP_OEM: u32 = 1;
+        unsafe {
+            let len = MultiByteToWideChar(
+                CP_OEM,
+                0,
+                bytes.as_ptr(),
+                bytes.len() as i32,
+                std::ptr::null_mut(),
+                0,
+            );
+            if len > 0 {
+                let mut buf = vec![0u16; len as usize];
+                let n = MultiByteToWideChar(
+                    CP_OEM,
+                    0,
+                    bytes.as_ptr(),
+                    bytes.len() as i32,
+                    buf.as_mut_ptr(),
+                    len,
+                );
+                if n > 0 {
+                    buf.truncate(n as usize);
+                    return String::from_utf16_lossy(&buf);
+                }
+            }
+        }
+    }
+    bytes.iter().map(|&b| b as char).collect()
+}
+
 /// Exécute une commande avec un délai maximum de 30 secondes et une sortie
 /// limitée. La sortie passe par un fichier temporaire pour éviter tout
 /// blocage sur un tube plein.
@@ -749,14 +797,25 @@ fn run_terminal(workspace: &Path, command: &str) -> Result<String, String> {
             "whyfiles-term-{}.log",
             std::process::id()
         ));
-        let full = format!("{} > \"{}\" 2>&1", command, tmp.display());
+        // La sortie est redirigée par le processus lui-même, jamais par une
+        // chaîne `> "chemin"` passée à cmd : Rust échappe les guillemets avec
+        // des antislashs que cmd ne comprend pas, ce qui faisait échouer toute
+        // commande avec « La syntaxe du nom de fichier… est incorrecte ».
+        let out = fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        let err = out.try_clone().map_err(|e| e.to_string())?;
+        // `chcp 65001` force cmd à écrire en UTF-8 : les accents des
+        // commandes et des sorties restent lisibles.
+        let full = format!("chcp 65001 >nul & {command}");
         let mut child = Command::new("cmd")
-            .args(["/C", &full])
+            .arg("/C")
+            // La commande du modèle est transmise telle quelle (sans
+            // ré-échappement des guillemets).
+            .raw_arg(&full)
             .current_dir(workspace)
             .creation_flags(0x08000000)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(Stdio::from(out))
+            .stderr(Stdio::from(err))
             .spawn()
             .map_err(|e| e.to_string())?;
         let start = std::time::Instant::now();
@@ -776,7 +835,9 @@ fn run_terminal(workspace: &Path, command: &str) -> Result<String, String> {
             }
         }
         let status = child.wait().ok();
-        let raw = fs::read_to_string(&tmp).unwrap_or_default();
+        let raw = fs::read(&tmp)
+            .map(|b| decode_cmd_output(&b))
+            .unwrap_or_default();
         let _ = fs::remove_file(&tmp);
         let mut body: String = raw.chars().take(8000).collect();
         if raw.chars().count() > 8000 {
@@ -1319,5 +1380,23 @@ mod tests {
             .actions
             .iter()
             .any(|a| a.path.to_lowercase().contains("bonjour")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn terminal_runs_quoted_and_accented_commands() {
+        // Regression : la sortie etait redirigee par une chaine passee a cmd,
+        // dont les guillemets echappes par Rust faisaient echouer toutes les
+        // commandes ("syntaxe du nom de fichier").
+        let ws = std::env::temp_dir();
+        let out = run_terminal(&ws, "echo bonjour").unwrap();
+        assert!(out.contains("bonjour"), "sortie : {out}");
+        let out = run_terminal(&ws, "echo \"bonjour le monde\"").unwrap();
+        assert!(out.contains("bonjour le monde"), "sortie : {out}");
+        let out = run_terminal(&ws, "echo op\u{e9}rationnel").unwrap();
+        assert!(out.contains("op\u{e9}rationnel"), "sortie : {out}");
+        let err = run_terminal(&ws, "exit /b 3").unwrap_err();
+        assert!(err.contains("code de sortie 3"), "erreur : {err}");
+        assert!(run_terminal(&ws, "   ").is_err());
     }
 }
