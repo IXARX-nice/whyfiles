@@ -22,6 +22,7 @@
 - `live_modify_attached` accepte un `write` complet **ou** un `append` : ne pas coder en dur l'op attendue.
 
 ## Version, OTA et release
+- Version actuelle : **1.5.1** (correctif fenêtre WhyCode ; voir « Pièges vérifiés »).
 - Version à synchroniser partout : `Cargo.toml`, `installer/whyfiles.iss` (`MyAppVersion`, `VersionInfoVersion`, `VersionInfoProductVersion`) et pied de `README.md`.
 - **Le tag Git `vX.Y.Z` est la source de vérité de l'OTA.** `src/update.rs` lit `releases/latest` de `IXARX-nice/whyfiles`, refuse les versions égales/antérieures et les pré-releases, puis télécharge :
   - installé (`%LOCALAPPDATA%\Programs\whyfiles`) → `WhyFiles-Setup.exe`, installation silencieuse Inno ;
@@ -47,6 +48,7 @@
 ## Pièges vérifiés
 - Corbeille : passer par `trash::to_recycle_bin` (`SHFileOperationW`, chemins absolus, double `\0`), jamais `fs::remove_*` pour `Suppr`. `Maj+Suppr` utilise `trash::delete_permanently`.
 - Fermeture : avec `close_to_tray`, la fenêtre est déplacée hors écran et non détruite ; le tray et `auto_tick` dépendent de ce comportement. L'OTA force `quitting` avant `ViewportCommand::Close`.
+- Fenêtres egui (correctif 1.5.1) : une `egui::Window` redimensionnable **s'élargit pour contenir son contenu et ne rétrécit jamais** — c'est ce qui faisait grossir la fenêtre WhyCode à l'ouverture. Ne pas empiler deux `with_layout(right_to_left)` dans un `ui.horizontal` (chaque sous-rangée réclame la largeur restante) ; utiliser `horizontal_wrapped`, borner la taille (`default_size`, `min_size`, `max_width`) et `ui.set_max_width(ui.available_width())`, puis tronquer les longues lignes (journal, chemins) avec `egui::Label::new(...).truncate()`.
 - WhyCode : `resolve` interdit chemins absolus et `..` ; `MAX_STEPS = 6` ; le terminal n'est **jamais** auto-appliqué (confirmation obligatoire, timeout 30 s).
 - Nouvel outil WhyCode : mettre à jour `system_prompt`, le mapping de `parse_reply` et `execute_action_opts` ; garder les actions sensibles confirmées.
 - Thèmes : toute couleur passe par `ui::theme::p()` ; ne pas réintroduire de constantes `C_*`.
